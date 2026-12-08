@@ -4,18 +4,21 @@ These findings come from exploratory testing of the app and from reading its sou
 
 The brief asks for 3-5 findings; the five Key findings cover the requested categories, and a few additional observations follow.
 
-All findings were confirmed manually in the running app on Dec 7, 2026 (Chrome, macOS, America/New_York timezone). Test logins: `1@test.com` / `Test123` and `2@test.com` / `Test123`.
+Open questions are requirements that need a product decision before they can be tested; recommendations are UX improvements, not defects.
 
-| ID   | Title                                                                  | Category                         | Severity | Covering test                                                         | Section |
-| ---- | ---------------------------------------------------------------------- | -------------------------------- | -------- | --------------------------------------------------------------------- | ------- |
-| F-01 | A customer can open another customer's campaign by URL                 | Security (access control)        | High     | None yet                                                              | Key     |
-| F-02 | Editing a campaign corrupts its data (dates swapped, devices dropped)  | Functional                       | High     | None yet                                                              | Key     |
-| F-03 | Campaign form validation accepts invalid input and rejects valid input | Edge cases                       | Medium   | None yet                                                              | Key     |
-| F-04 | Testability and automation challenges                                  | Testability / hard to automate   | Medium   | None yet                                                              | Key     |
-| F-05 | Buttons wrapped in links create double tab stops                       | Accessibility                    | Low      | None yet                                                              | Key     |
-| F-06 | Login can submit credentials in the URL as plain text                  | Security                         | Medium   | None yet                                                              | Other   |
-| F-07 | Dates shown in UTC on the list but local time on the form              | Usability                        | Medium   | None yet                                                              | Other   |
-| F-08 | Password check is case-insensitive                                     | Security                         | Medium   | `tests/specs/auth.spec.ts` › "password check is case-sensitive" (`@bug`) | Other   |
+All numbered findings (F-01 to F-09) were confirmed manually in the running app on Dec 7-8, 2026 (Chrome, macOS, America/New_York timezone). Test logins: `1@test.com` / `Test123` and `2@test.com` / `Test123`.
+
+| ID   | Title                                                                  | Category                       | Severity | Covering test                                                            | Section |
+| ---- | ---------------------------------------------------------------------- | ------------------------------ | -------- | ------------------------------------------------------------------------ | ------- |
+| F-01 | A customer can open another customer's campaign by URL                 | Security (access control)      | High     | `tests/specs/access-control.spec.ts` (`@bug`)                            | Key     |
+| F-02 | Editing a campaign corrupts its data (dates swapped, devices dropped)  | Functional                     | High     | `tests/specs/edit-campaign.spec.ts` (2 × `@bug`)                         | Key     |
+| F-03 | Campaign form validation accepts invalid input and rejects valid input | Edge cases                     | Medium   | `tests/specs/campaign-validation.spec.ts` (5 × `@bug`)                   | Key     |
+| F-04 | Testability and automation challenges                                  | Testability / hard to automate | Medium   | None yet                                                                 | Key     |
+| F-05 | Keyboard and screen-reader barriers                                    | Accessibility                  | Medium   | None yet                                                                 | Key     |
+| F-06 | Login can submit credentials in the URL as plain text                  | Security                       | Medium   | None yet                                                                 | Other   |
+| F-07 | Dates shown in UTC on the list but local time on the form              | Usability                      | Medium   | None yet                                                                 | Other   |
+| F-08 | Password check is case-insensitive                                     | Security                       | Medium   | `tests/specs/auth.spec.ts` › "password check is case-sensitive" (`@bug`) | Other   |
+| F-09 | Navigation dead ends                                                   | Usability                      | Low      | `tests/specs/navigation.spec.ts` (2 × `@bug`)                            | Other   |
 
 ---
 
@@ -25,7 +28,7 @@ All findings were confirmed manually in the running app on Dec 7, 2026 (Chrome, 
 
 - **Category:** Security (access control)
 - **Severity:** High
-- **Covering test:** None yet
+- **Covering test:** `tests/specs/access-control.spec.ts` › "customer 2 cannot open customer 1's campaign by URL" (`@bug`). The same file checks that the list is filtered correctly (passes).
 
 **Description**
 Any logged-in customer can open any campaign's edit page by typing its ID into the URL, including campaigns that belong to another customer. The page shows all of that campaign's details.
@@ -48,7 +51,7 @@ Any logged-in customer can open any campaign's edit page by typing its ID into t
 
 - **Category:** Functional
 - **Severity:** High
-- **Covering test:** None yet
+- **Covering test:** `tests/specs/edit-campaign.spec.ts` › "saving without changes keeps start before end" and "adding a device persists it" (both `@bug`)
 
 **Description**
 Saving an edited campaign swaps its start and end dates and throws away any change to Devices. The app reports success, so the user isn't told anything went wrong. After the dates are swapped, the campaign can never be saved correctly.
@@ -76,21 +79,27 @@ Saving an edited campaign swaps its start and end dates and throws away any chan
 
 - **Category:** Edge cases
 - **Severity:** Medium
-- **Covering test:** None yet
+- **Covering test:** `tests/specs/campaign-validation.spec.ts` › budget `"abc"` (not a number), `"-100"` (negative) and `"0"` (zero) are rejected, "a ZIP+4 code is accepted", and "a start date in the past is rejected" (all five `@bug`)
 
 **Description**
-The budget and geography fields are checked too loosely in some places and too strictly in others. When a value is rejected, the error just says "Invalid" and doesn't explain the expected format.
+The budget, date and geography fields are checked too loosely in some places and too strictly in others. When a value is rejected, the error just says "Invalid" and doesn't explain the expected format.
 
 **Steps to reproduce** (create form, logged in as `1@test.com`, all other fields valid)
 1. Budget `abc`: the campaign is created, and opening it again shows "$ abc USD".
-2. Country `Bulgaria`, City `Sofia`, State `N/A`, Zip `80134` (a Colorado ZIP code): accepted. Nothing checks that the geography fields agree with each other.
+   - Budget `-100` is also accepted. Observed when editing Campaign One: the save succeeds and the reopened form shows "$ -100 USD". Create and edit use the same schema, so create behaves the same way.
+   - Budget `0` is also accepted. Observed on the create form: a campaign "Budget Zero" with budget `0` is created, and reopening it shows "$ 0 USD".
+2. Country `Bulgaria`, City `Sofia`, State `N/A`, Zip `80134` (a Colorado ZIP code): accepted. Country `USA`, State `PA`, Zip `00623` (a Puerto Rico ZIP code) was accepted too. Nothing checks that the geography fields agree with each other.
 3. Zip `80134-1234` (a valid US ZIP+4): rejected with "Invalid".
 4. Zip `1000` (Sofia's real postal code) with Country `Bulgaria`: rejected with "Invalid".
+5. Country `United States, Canada` (observed when editing Campaign One): the save succeeds, and the list shows Country "United States, Canada" while the campaign still has a single State, City and ZIP. Country is free text (`V.string("Country")`), so it accepts several countries, typos or any text, while the rest of the geography model describes one location. There is no automated test for this: the requirements don't say whether a campaign targets one country or several, or whether it is US-only. That decision is documented in the README.
+6. **Dates in the past are accepted when typed.** Start Date `01/01/2020` and End Date `01/31/2020`, typed into the fields of an otherwise valid campaign ("Calendar Date"): the campaign is created, and the list shows `2020-01-01` / `2020-01-31`. The pickers use `disablePast`, which only greys out past days in the calendar pop-up. Typed dates bypass it: MUI's own validation error isn't wired into the form (the wrapper doesn't use `onError`), and the zod schema only checks end > start, never against today. The intent is clear from `disablePast`, so this is not just an assumption.
 
 **Expected:**
-- Budget must be a positive number.
+- Budget must be a number greater than zero. The requirements don't define budget rules, so treating zero and negative budgets as invalid is an assumption, documented in the README.
 - ZIP+4 codes are accepted.
+- The start date is today or later, enforced in the schema, not only by the calendar UI.
 - Country and postal code rules are consistent: either targeting is US-only with a fixed or selected country, or each country has its own postal code format.
+- Country is chosen from a list (or fixed to "United States" if targeting is US-only), not typed as free text, and State and ZIP are validated against the selected country.
 - Error messages state the expected format.
 
 **Actual:** As described in the steps. The Budget and Zip errors say only "Invalid".
@@ -99,6 +108,7 @@ The budget and geography fields are checked too loosely in some places and too s
 - `src/types/campaign.ts`: the budget regex `/[0-9]*/` has no anchors, so it matches any string.
 - `src/types/target-geography.ts`: the zip regex expects a dash followed by 3 digits instead of 4, and has no custom error message.
 - Country is a free-text field.
+- `src/types/campaign.ts`: the date rule only compares end with start. `disablePast` in `base-campaign-form.tsx` only affects the calendar, and `form-date-picker-field.tsx` doesn't pass MUI's validation errors (`onError`) to the form.
 
 **Note:** The requirements don't say whether targeting is US-only. The inconsistency is a finding either way; the assumption used for testing is documented in the README.
 
@@ -144,14 +154,20 @@ The app gives automated tests few reliable hooks, so tests need workarounds:
 
 ---
 
-### F-05: Buttons wrapped in links create double tab stops
+### F-05: Keyboard and screen-reader barriers: double tab stops, focus not moved to errors
 
 - **Category:** Accessibility
-- **Severity:** Low
+- **Severity:** Medium
 - **Covering test:** None yet
 
 **Description**
-Several controls are a button inside a link. Keyboard users have to press Tab twice to get past each one, and screen readers announce them as a link that contains a button.
+Two confirmed issues make the app harder to use with a keyboard or a screen reader:
+1. Several controls are a button inside a link. Keyboard users have to press Tab twice to get past each one, and screen readers announce them as a link that contains a button.
+2. When the campaign form is submitted with errors, focus doesn't move to the first invalid field and nothing is announced, so keyboard and screen-reader users aren't told what went wrong or where.
+
+A Lighthouse 13.5.0 accessibility audit (desktop, create page) scored 100 and flagged neither issue. Issue 2 only appears after the form is submitted, which a page-load audit doesn't do. Both issues were found by manual keyboard testing, which shows automated scans are not enough on their own.
+
+#### Issue 1: Buttons wrapped in links create double tab stops
 
 **Steps to reproduce**
 1. Go to `/customer/campaigns`.
@@ -169,7 +185,24 @@ Several controls are a button inside a link. Keyboard users have to press Tab tw
 
 Fix: render the button as the link itself (`<Button component={Link} href=...>`).
 
-**Note:** A Lighthouse 13.5.0 accessibility audit (desktop, create page) scored 100 and did not flag this. It was found by testing with the keyboard, which shows automated scans are not enough on their own.
+#### Issue 2: Focus is not moved to the first error, and errors are not announced
+
+**Steps to reproduce**
+1. Go to `/customer/campaigns/create`.
+2. Leave all fields empty and click **Create Campaign**.
+3. Check where focus is: press a letter key.
+
+**Expected:**
+- Focus moves to the first invalid field (Name), which scrolls into view.
+- The errors are announced to screen readers.
+- Optionally, an error summary appears at the top of the form.
+
+**Actual:**
+- The field errors appear, but Name shows no focus state, and typing a letter puts nothing into Name.
+- Keyboard focus stays on the submit button, and the page stays scrolled to the bottom. On this long form the user sees only the last errors.
+- Nothing is announced to screen readers: the errors have no `role="alert"` or `aria-live` (see F-04).
+
+**Likely cause** (from reading the code): react-hook-form's `shouldFocusError` is on by default, but the MUI wrappers in `src/components/ui/form/controls/` spread `field` (including `field.ref`) onto the outer MUI component instead of passing it as `inputRef` to the `<input>`, so its `focus()` call has no effect.
 
 ---
 
@@ -226,6 +259,59 @@ The login accepts a password typed in any mix of upper and lower case. Passwords
 **Actual:** Login succeeds and goes to `/customer/campaigns`.
 
 **Root cause:** `login()` in `src/lib/mock-auth-service.ts` lower-cases both the stored password and the submitted password before comparing them.
+
+---
+
+### F-09: Navigation dead ends
+
+- **Category:** Usability · **Severity:** Low
+- **Covering test:** `tests/specs/navigation.spec.ts` › "I forgot my password" leads to a password reset page, and logged in: home "Create a campaign" opens the create form (both `@bug`)
+
+**Observations**
+1. **"I forgot my password" does nothing.** On `/login`, clicking the link leaves the user on the same page. It is `<Link href={""}>` in `src/features/auth/components/login/login-form.tsx`, and there is no password-reset page or action anywhere in `src/`. A locked-out user has no way to recover, and screen readers announce it as a normal, working link.
+2. **Home "Create a campaign" doesn't open the create form.** The button in `src/app/page.tsx` links to `/customer/campaigns`, not `/customer/campaigns/create`.
+   - Logged in: it lands on the campaigns list (confirmed).
+   - Logged out: it goes to `/login`, and after signing in the user lands on the list, not the form they asked for.
+
+**Expected:**
+- The link leads to a password reset flow, or is removed until one exists.
+- The button opens the create form.
+- After login, users return to the page they were going to.
+
+---
+
+## Open questions (requirements to clarify)
+
+Each item gives the question, then what the app does today: from `src/` or confirmed manually, otherwise "not checked".
+
+- **Name:** Minimum and maximum length? Allowed characters? Leading and trailing spaces (today trimmed by `V.string`)? Whitespace-only names (today rejected as empty after trimming)? May two campaigns share a name? Per the code, yes: `createCampaign()` in `src/lib/mock-db.ts` has no uniqueness check (not checked manually). The list identifies campaigns only by name, so duplicates are hard to tell apart.
+- **Budget:** Whole numbers only, or decimals (`200` vs `200.56`)? Currency formats (`$200`, `1,000`)? A maximum? Total or daily budget? Today any string is accepted (F-03). Assumed for tests: a number greater than zero.
+- **Dates:** May a campaign start today? May start and end be the same day? The error says "on or after start date" but the schema requires end > start, so the message and the rule disagree. Past start dates are clearly not intended (`disablePast`; F-03 item 6), but once that is enforced: should a campaign that has already started stay editable, and with which date rules?
+- **Country:** US-only or international? Which forms are accepted? Today `USA`, `United States` and `United States, Canada` are all accepted (confirmed), so the same country can be stored in different forms. One country or several (F-03 item 5)?
+- **State:** Code or full name (`VA`, `Va`, `Virginia`)? A list or free text? `N/A` for countries without states? Today any non-empty text is accepted.
+- **City:** Minimum and maximum length? Allowed characters? Today any non-empty text is accepted.
+- **ZIP / postal code:** US 5-digit and ZIP+4 only, or per-country formats? Allowed characters? Today only `12345` or `12345-123` is accepted (F-03).
+- **Gender:** Single-select (Male / Female / Any), while Ages, Devices and Publishers are multi-select. Single-select is consistent because "Any" covers both. The open question is whether "Any" includes viewers whose gender is unknown, which affects reach.
+- **Defaults:** Should Gender default to "Any" and the dates to today and tomorrow (today's behaviour), or should the user choose explicitly?
+- **Campaign list:** What is the default sort order? Today it is creation order: seed campaigns first, new ones appended. Is there a page size or pagination? Search, or sorting by column? None of these exist today.
+
+---
+
+## Recommendations (UX)
+
+- Mark required fields with an asterisk and say "All fields are required" above the form. Today every field is required, but nothing says so until the user submits.
+- Add placeholder or helper text with an example for format-sensitive fields (Budget "e.g. 5000.00", ZIP "12345 or 12345-6789"), and use specific error messages instead of "Invalid".
+- Keep the submit button enabled rather than disabling it until the form is complete. A disabled button doesn't tell the user what's missing, and screen readers often skip it. Validate on submit, show field errors, and move focus to the first error. react-hook-form tries to focus the first invalid field by default; today it does not work (F-05).
+- Replace the generic required-field messages. They all come from one template (`${name} is required.`), which gives "Devices is required.", "Publishers is required." and "Ages is required.". Use field-specific wording such as "Select at least one device."
+- If targeting is US-only: pre-fill or lock Country to "United States", and make State a dropdown (50 states + DC) that stores a standard code.
+- Make Budget a numeric or currency input with a defined minimum, maximum and number of decimals.
+- Give the End Date picker `minDate` = the chosen start date, so an invalid range can't be picked.
+- Show dates in the user's locale: the format is fixed to US `MM/DD/YYYY` regardless of locale.
+- Make defaults deliberate: the "Any" gender default silently creates an untargeted campaign, and a start date of today launches it immediately.
+- Show a success confirmation after Create and Save. Today the app only redirects, which also hides failed saves (see F-02).
+- Warn on duplicate campaign names, or show another distinguishing column in the list (for example ID or created date).
+- Add search, column sorting and pagination to the campaigns list before customers accumulate many campaigns.
+- After login, return users to the page they were going to (see F-09).
 
 ---
 

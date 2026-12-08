@@ -7,6 +7,7 @@ export class LoginPage {
   readonly username: Locator;
   readonly password: Locator;
   readonly submitButton: Locator;
+  readonly forgotPasswordLink: Locator;
   private readonly main: Locator;
 
   constructor(readonly page: Page) {
@@ -16,6 +17,7 @@ export class LoginPage {
     this.username = this.main.getByLabel("Username");
     this.password = this.main.getByLabel("Password", { exact: true });
     this.submitButton = this.main.getByRole("button", { name: "Sign In" });
+    this.forgotPasswordLink = this.main.getByRole("link", { name: "I forgot my password" });
   }
 
   async goto() {

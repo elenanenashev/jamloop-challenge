@@ -1,11 +1,13 @@
 import { Browser, Page, test as base } from "@playwright/test";
 import { LoginPage } from "../pages/login.page";
 import { CUSTOMER_1, CUSTOMER_2 } from "./users";
+import { rngForTest } from "../data/random";
 
 type AuthFixtures = {
   loginPage: LoginPage;
   customer1Page: Page;
   customer2Page: Page;
+  recordSeed: void;
 };
 
 async function pageWithState(
@@ -21,6 +23,15 @@ async function pageWithState(
 }
 
 export const test = base.extend<AuthFixtures>({
+  // Auto: records the test-data seed on every test (annotation + failure output).
+  recordSeed: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use, testInfo) => {
+      rngForTest(testInfo);
+      await use();
+    },
+    { auto: true },
+  ],
   loginPage: async ({ page }, use) => {
     await use(new LoginPage(page));
   },
