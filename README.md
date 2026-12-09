@@ -57,6 +57,9 @@ pnpm exec playwright test
 # 5. Run only the @bug tests (to watch the documented defects fail)
 pnpm exec playwright test --grep @bug
 
+# 6. Run tests in headed mode
+pnpm exec playwright test --grep-invert @bug --headed
+
 # View the HTML report
 pnpm exec playwright show-report
 ```
