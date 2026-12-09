@@ -12,7 +12,28 @@ End-to-end tests for the JamLoop campaign-management app, built with **Playwrigh
 
 ## Setup and running the tests
 
-> **pnpm version:** the repo pins pnpm `9.15.4`. If your local pnpm is newer (10+), it treats the project as a workspace and needs a `pnpm-workspace.yaml` with `packages: ["."]` and `allowBuilds: { sharp: true }` to build native deps. That file is git-ignored so it doesn't alter the submitted repo.
+Make sure node and pnpm are installed.
+
+```bash
+$ node -v
+v26.14.0
+
+$ pnpm -v
+12.26.0
+```
+
+Get the source code locally
+
+```bash
+$ mkdir TEST.DIR
+$ cd TEST.DIR/
+
+$ git clone https://github.com/elenanenashev/jamloop-challenge.git
+
+
+```
+> **pnpm version:**  the repo pins pnpm `9.15.4` via packageManager. A small `pnpm-workspace.yaml` with `packages: ["."]` and `allowBuilds: { sharp: true }` is committed so that `pnpm install` and the dev server also work on newer pnpm (10+) — without it, pnpm 10+ fails to start the dev server with packages field missing or empty. No extra steps needed: `pnpm install` works as-is on both versions.
+
 
 ```bash
 # 1. Install dependencies
@@ -35,6 +56,11 @@ pnpm exec playwright show-report
 ```
 
 No separate server step is required: Playwright's `webServer` starts `pnpm dev` automatically and tears it down afterward. Each run gets a fresh in-memory database.
+
+**Test credentials:** the suite uses the app's seeded demo users and runs with no setup. To point it at different accounts, copy .env.example to .env and edit the values there — .env is git-ignored; .env.example is committed as a reference. These are public demo accounts, so the fallbacks are the real values; with genuine credentials I'd drop the fallbacks and ship only placeholders in `.env.example`.
+```bash
+cp .env.example .env   # optional — only to override the default test users
+```
 
 **Reproducing a specific data set:** random inputs are derived from a seed printed at the start of each run. Re-run with `TEST_SEED=<value>` to replay the exact same data.
 
