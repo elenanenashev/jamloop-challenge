@@ -1,166 +1,143 @@
-# JamLoop SDET Challenge — Test Automation
+# JamLoop SDET Challenge — E2E Test Suite
 
-This fork adds the E2E suite called for in the original "Production-ready checklist" ("Set up testing, E2E using Cypress or Playwright").
+End-to-end tests for the JamLoop campaign-management app, built with **Playwright + TypeScript** using the Page Object Model.
 
-- `tests/` — Playwright + TypeScript UI tests (page objects, fixtures, seeded test data, specs).
-- [FINDINGS.md](FINDINGS.md) — quality findings F-01 to F-11, open questions and UX recommendations.
-- Current result: 51 tests (including 2 login setup steps). 36 pass; 15 are `@bug` tests that fail by design because they assert the correct behavior of open bugs: F-01 ×1, F-02 ×2, F-03 ×5, F-05 ×1, F-06 ×1, F-08 ×1, F-09 ×2, F-10 ×1, F-11 ×1. 0 flaky. About 35 s with 5 workers.
-- The application code under `src/` is unchanged.
+**Highlights**
+- **51 tests** across 9 specs covering authentication, access control, campaign CRUD, validation, geography, navigation, and page rendering.
+- **Per-customer authentication** via saved storage states — tests start already logged in, with no repeated UI login.
+- **Seeded, reproducible random data** so every run exercises different valid inputs while staying replayable.
+- **`@bug` convention** — 15 tests assert the *correct* behavior and fail by design against the 11 documented defects in [`FINDINGS.md`](./FINDINGS.md); they are excluded from the "green" CI run.
 
-## a) Setup and running the tests
+---
 
-### Prerequisites
+## Setup and running the tests
 
-- Node.js 20+ (tested with 26.14.0).
-- pnpm 9 (the repo pins 9.15.4).
-- Newer pnpm (tested with 12) ignores `pnpm.onlyBuiltDependencies` in `package.json`, so `sharp` is not built. Create `pnpm-workspace.yaml` in the repo root:
-
-  ```yaml
-  packages:
-    - "."
-  allowBuilds:
-    sharp: true
-  ```
-
-  Newer pnpm also rewrites peer suffixes in `pnpm-lock.yaml` (no version changes). Don't regenerate the lockfile with pnpm 9 afterwards: the repo lists `pnpm` itself as a dependency, and that breaks `node_modules`.
-
-### Install
+> **pnpm version:** the repo pins pnpm `9.15.4`. If your local pnpm is newer (10+), it treats the project as a workspace and needs a `pnpm-workspace.yaml` with `packages: ["."]` and `allowBuilds: { sharp: true }` to build native deps. That file is git-ignored so it doesn't alter the submitted repo.
 
 ```bash
+# 1. Install dependencies
 pnpm install
-npx playwright install chromium
+
+# 2. Install Playwright browsers (first run only)
+pnpm exec playwright install
+
+# 3. Run the passing suite (what CI runs — excludes @bug tests)
+pnpm exec playwright test --grep-invert @bug
+
+# 4. Run everything, including the failing @bug tests
+pnpm exec playwright test
+
+# 5. Run only the @bug tests (to watch the documented defects fail)
+pnpm exec playwright test --grep @bug
+
+# View the HTML report
+pnpm exec playwright show-report
 ```
 
-### Run
+No separate server step is required: Playwright's `webServer` starts `pnpm dev` automatically and tears it down afterward. Each run gets a fresh in-memory database.
 
-Playwright starts the app itself (`webServer` runs `pnpm dev`), so every run gets a fresh in-memory database. Stop any `pnpm dev` you started yourself first; port 3000 must be free.
+**Reproducing a specific data set:** random inputs are derived from a seed printed at the start of each run. Re-run with `TEST_SEED=<value>` to replay the exact same data.
 
 ```bash
-npx playwright test                              # all tests, headless
-npx playwright test --grep-invert @bug           # skip known-bug tests (the CI gate)
-npx playwright test tests/specs/auth.spec.ts     # one spec
-npx playwright test --headed                     # watch the browser
-npx playwright test --ui                         # Playwright UI mode
-TEST_SEED=123456 npx playwright test             # replay a run's random test data
-npx playwright show-report                       # open the last HTML report
+TEST_SEED=1234567890 pnpm exec playwright test
 ```
 
-- Each run prints its seed (`Test data seed: TEST_SEED=...`); failed tests also show it in their output and in the HTML report.
-- While `@bug` tests are red, every full local run opens the HTML report at the end. Add `--grep-invert @bug` or `--reporter=list` to avoid that.
-- `CI=1 npx playwright test` simulates a CI run: 2 retries, no reuse of a running server, report not opened.
+---
 
-### Test accounts
+## Project structure
 
-| User         | Password  |
-| ------------ | --------- |
-| `1@test.com` | `Test123` |
-| `2@test.com` | `Test123` |
+```
+tests/
+├── specs/              # Feature specs (auth, access-control, create, edit,
+│                       #   validation, geography, navigation, page-rendering)
+├── pages/              # Page objects (login, home, site-header,
+│                       #   campaign-form, campaigns-list)
+├── fixtures/           # Custom test fixtures (per-customer auth, users)
+├── data/               # Seeded factory (campaign.factory) + PRNG (random)
+├── support/            # Shared helpers (campaign creation)
+├── setup/              # Auth setup project (saves storage states)
+└── .auth/              # Saved storage states (git-ignored)
+playwright.config.ts    # webServer, projects, trace/report config
+```
 
-## b) Why these workflows
-
-I chose workflows by risk: what breaks the business or harms customers if it fails.
-
-- **Authentication and session.** The gate to everything else, and a security boundary. Covers valid, invalid and empty login, the same error for unknown users (no user enumeration), redirect to login when logged out (checked per protected route, since there is no middleware: the create page does not redirect, F-11), logout revoking access and switching the header to the logged-out state, browser Back after logout not revealing the list, password case sensitivity (F-08), and that login never puts credentials in the URL, even with JavaScript disabled (F-06).
-- **Customer data isolation.** This is a multi-tenant ad platform: budgets, targeting and schedules are confidential business data. A customer must not see another customer's campaigns in the list or by URL (F-01), or by editing the unsigned session cookie to another customer's id (F-10).
-- **Create campaign.** The core revenue path. A valid campaign must appear in the list and reopen with exactly the values entered, including the maximum selection of publishers, devices and age ranges. Every supported location saves and reopens unchanged, including a state abbreviation (VA) and DC.
-- **Edit campaign.** Live campaigns get edited; a save that silently changes data damages delivery and billing. Covers every editable field, plus dates and devices (F-02), and that Edit enforces the same required fields as Create (Budget, Devices, Publishers).
-- **Form validation.** Bad input that gets through reaches billing and ad delivery. Covers required fields, whitespace-only names, date order, ZIP format, budget values and past start dates (F-03), and that focus moves to the first invalid field after a failed submit (F-05).
-- **Navigation entry points.** The main ways into the app (home page, header, login page) must lead where they say (F-09).
-
-**Deliberately not automated:**
-
-- **F-07 (list dates in UTC).** The result depends on the time of day and the machine's timezone, so a test would pass or fail by the clock. Tests check dates on the form instead, and do not compare list dates with local dates. A reliable test needs a controlled clock and timezone (see c).
-- **Multi-country geography.** The requirements don't say whether targeting is US-only or international, so there is no defined expected behavior to assert (F-03 item 5, Open questions).
-- **F-04 (testability).** These notes describe the app's hooks for automation, not user behavior, so there is nothing for a test to assert.
-- **F-05 issue 1 (double tab stops).** Checked manually with the keyboard; automating tab order is listed under c).
-- **F-03 item 7 (same start and end date).** The date-only pickers keep each field's default time of day, and the rule compares full timestamps, so the result through the UI isn't deterministic. It needs a controlled clock (see c).
+---
 
 ## Test design
 
-- **Page objects** in `tests/pages` (header, login, home, campaigns list, campaign form). Specs read as user steps; locators and MUI handling live in one place.
-- **Fixtures and saved sessions.** A setup project logs in once per customer and saves the session to `tests/.auth/`. Specs start already logged in; the `customer1Page` and `customer2Page` fixtures give one test both customers.
-- **Seeded random data.** `tests/data/campaign.factory.ts` builds valid campaigns with varied values from one seed per run, reproducible with `TEST_SEED`. Publisher, device, age and gender options come from the app's own enums (read-only imports), so tests can't drift from the form.
-- **Each test creates its own data.** The mock DB is shared in-memory state with no reset API. Tests create uniquely named campaigns (`E2E <timestamp>-<random>`) and never touch the seeded ones, so they run fully in parallel.
-- **No cleanup needed today.** Playwright's `webServer` starts the app with a fresh in-memory DB for each run and stops it afterwards, and every test uses unique names, so no data carries over between runs. The exception is local reuse: if a `pnpm dev` you started is already on port 3000, Playwright reuses it and its data accumulates until you restart it (CI never reuses a server).
-- **Role and label locators** (`getByRole`, `getByLabel`). The app has no test IDs, and `src/` was kept read-only. MUI multi-selects and date pickers are wrapped in page-object helpers.
-- **Bug-test policy.** A test for an open bug asserts the correct behavior and fails (no `test.fail()`). It is tagged `@bug` and annotated with its finding ID (`FINDINGS.md F-xx`). It fails fast: it waits for the settled outcome, then makes one-shot checks, instead of a retrying assertion that runs out the timeout. CI excludes these tests with `--grep-invert @bug`.
-- **Page-rendering smoke tests** (`page-rendering.spec.ts`) check each page's headings, controls and the logo by role and name. Long marketing copy is checked for presence only, not exact text.
-- **Every variant, every run.** The factory picks one location at random, so `geography.spec.ts` runs one test per entry in `US_LOCATIONS`; the edit required-field checks are one parametrized test per field.
-- **Controls for absence checks.** Before asserting that something is not shown (a customer 2 campaign, the logged-in header after logout), a test first proves the same locator matches when it is shown.
-- **Single source of truth for list columns.** `CAMPAIGN_LIST_COLUMNS` in the list page object defines the column order; the column test and the row reader both use it.
-- **Failure evidence.** Trace and screenshot are kept for every failed test.
+### Architecture & data
+- **Page Object Model.** Locators and page interactions live in `tests/pages/`; specs read as user intent, not CSS selectors. MUI's complex widgets (segmented date pickers, out-of-form multi-select popups) are encapsulated in `campaign-form.page.ts` helpers.
+- **Fixtures for authentication.** A setup project logs in each test customer once and saves their storage state to `tests/.auth/`. Specs declare which customer they need and start already authenticated — faster and less flaky than logging in through the UI every time.
+- **Seeded random data.** `tests/data/campaign.factory.ts` builds valid campaigns from a seeded PRNG (`tests/data/random.ts`, mulberry32). Options (devices, publishers, ages) are imported from the app's own enums so the data stays in sync with the source. Every run varies the inputs; the printed seed makes any run replayable.
+- **Unique names.** The mock DB is shared across workers with no reset endpoint, so each created campaign uses a unique `E2E <timestamp>-<random>` name to keep parallel tests isolated.
+
+### Reliability & conventions
+- **`@bug` tests assert correct behavior.** Rather than `test.fail()` or `test.skip()`, `@bug` tests assert what *should* happen and fail visibly, each annotated with its `FINDINGS.md` ID. This keeps the defects on the radar and turns each one into a ready-made regression test: when the bug is fixed, the test goes green and the tag is removed. CI runs `--grep-invert @bug` so the pipeline stays green while the bugs are tracked.
+- **Fail fast on known bugs.** `@bug` tests settle the UI once, then make a single assertion — they don't retry toward a state the app never reaches, so they fail quickly instead of timing out.
+- **Scoped locators.** List-row and error lookups are scoped to `<main>` / the relevant row to avoid matching the header's duplicate controls (e.g. two "Sign In" buttons).
+- **Traces on failure.** `trace: 'retain-on-failure'` captures a full trace for any failing test; the HTML report opens automatically on failure locally and never in CI.
+
+---
 
 ## Decisions and assumptions
 
-The requirements are intentionally ambiguous. Where a test needed an answer, I made one of these decisions:
+The brief left several requirements intentionally ambiguous. Where behavior wasn't specified, I tested against the most defensible interpretation and recorded the open questions in [`FINDINGS.md`](./FINDINGS.md):
 
-- **US-only geography in test data.** Generated campaigns use real, consistent US city/state/ZIP combinations and Country "United States". The app doesn't check that the fields agree (F-03), so the tests keep the data realistic themselves.
-- **Budget must be a number greater than 0.** Not stated in the requirements; zero, negative and non-numeric budgets are treated as invalid.
-- **A start date in the past is invalid.** The intent is visible in the code: the date pickers use `disablePast`.
-- **Bugs are documented and left failing,** not worked around. Where a passing test would otherwise touch a bug, it leaves that part out and says so (for example, the edit test excludes dates and devices, which F-02 covers).
-- **Why bug tests fail visibly (not `test.fail()` / `test.skip()`).** The assertion is the same in all three options; only the reporting differs.
-  - **Chosen: fail visibly.** A `@bug` test asserts the correct behavior, so red means a real, unfixed bug. The failure message and trace document it, and the test becomes a passing regression test once the bug is fixed. For this submission, the reviewer sees the real picture.
-  - **`test.fail()`:** keeps the suite green while the bug exists, and reports red if the test unexpectedly passes (bug fixed). Good for keeping a team's everyday CI gate green, but it hides in the headline that bugs exist, so it suits a deliverable meant to surface bugs less well.
-  - **`test.skip()`:** the test never runs, so it gives no signal and never says when the bug is fixed. The wrong tool for known bugs.
-  - The `@bug` tag, CI's `--grep-invert @bug` gate and a non-blocking watch job (see e) give the same "alert when fixed" benefit without hiding the reds.
-- **App code untouched.** No fixes and no added test IDs; poor testability is reported as F-04 instead.
-- **Dates are computed at run time,** never hard-coded: seeded dates are relative to "now", and the pickers reject past dates.
-- **Chromium only for now.** Firefox and WebKit projects are stubbed in `playwright.config.ts`.
+- **Budget must be a positive number.** Tests treat non-numeric, zero, and negative budgets as invalid (the app accepts them — F-03).
+- **Dates cannot start in the past**, and end must be on or after start. I flagged the same-day case where the rule and the error message disagree (F-03 item 7).
+- **ZIP accepts US 5-digit and ZIP+4.** Tests assert the standard formats; the app's regex is malformed (F-03).
+- **A customer may only see their own campaigns.** Access-control tests assert isolation by both list and direct URL (F-01, F-10).
 
-What still needs a product decision is listed under "Open questions" in [FINDINGS.md](FINDINGS.md).
+**Deliberately not automated (documented instead):**
+- **Password-reset email flow** (F-09) — requires reading an inbox / mail-catcher not provided by the app.
+- **Same-day start/end date** (F-03 item 7) — reliably testing it needs a controlled clock (`page.clock`) because the defect depends on sub-second default timestamps; left as a documented finding rather than a flaky test.
+- **Visual/UTC date-rendering mismatch** (F-07) — timezone-dependent; verified manually and documented.
+- **Multi-country free-text geography** (F-03 item 5) — depends on an unanswered product question (one country or several).
+- **Test-data cleanup** (F-04) — not needed against the in-memory server, which resets per run; noted for a persistent backend.
 
-## c) What I would add with more time
+---
 
-- **Field-level boundary tests** (name length, budget decimals and limits, state format, postal codes) once the Open questions are decided.
-- **Dates:** picking via the calendar, not only typing; impossible dates (02/30/2026) and far-future years; keyboard-only use of the calendar pop-up.
-- **List behavior at scale** (order, search, sort, pagination, performance with many campaigns) once those features exist.
-- **Clock-controlled same-day date test** (F-03 item 7, F-04): use Playwright's `page.clock` to freeze time so the form's two date defaults get equal timestamps, then check deterministically whether a campaign with the same start and end date is accepted.
-- **F-07 timezone test** with a controlled server clock and timezone (for example `TZ` for the server and `timezoneId` for the browser).
-- **Accessibility:** axe checks in the suite, an automated tab-order check (F-05 issue 1), plus manual keyboard and screen-reader passes. Lighthouse scored the create page 100 for accessibility, yet manual keyboard testing found F-05; automated scans alone are not enough.
-- **Cross-browser and mobile:** Firefox, WebKit and mobile viewport projects.
-- **API-level tests and API-based data setup,** if the app exposes an API. Today all setup goes through the UI.
-- **Test data lifecycle (with a real backend).** Approaches, best first:
-  1. Isolate instead of cleaning up: an ephemeral or containerized DB per run, a schema per worker, or a transaction per test that is rolled back.
-  2. An API or test-only reset/seed endpoint, with teardown fixtures that track the records a test creates and delete them.
-  3. Direct DB cleanup only as a fallback: against a dedicated test DB, filtered by the factory's `E2E ` name prefix.
-  4. Deleting through the UI only if the app adds a delete feature.
+## Answers to the challenge questions
 
-  Rules: mark created data per test and run (name prefix, run ID), and never run destructive cleanup against shared or production data. See FINDINGS.md F-04.
-- **Visual regression** for the list and the campaign form.
-- **Performance smoke:** page load and save timings against a budget.
+### a) How to set up and run the tests
+See **Setup and running the tests** above.
 
-## d) Organizing hundreds of tests
+### b) Why I chose these workflows
+I prioritized the highest-value, highest-risk paths for an ad-buying platform:
+- **Authentication** — the front door; broken login blocks everything.
+- **Access control** — a customer seeing or editing another customer's campaigns is the most damaging failure for a multi-tenant SaaS (and it's real — F-01, F-10).
+- **Create & edit campaign** — the core business workflow; editing is where data is silently corrupted (F-02).
+- **Validation** — campaigns drive real spend, so budget, dates, and geography must be trustworthy.
+- **Navigation & page rendering** — fast smoke coverage that key pages load and primary links work.
 
-- **Folders by feature/domain** (`specs/auth`, `specs/campaigns/create`, ...), with page objects and helpers shared across them.
-- **Tags** for selection: `@smoke` (minutes, every deploy), `@regression`, `@bug`, `@a11y`. **Playwright projects** per browser and environment.
-- **Layered fixtures:** base (seed, logging) → auth (per role) → domain (for example "a campaign that already exists").
-- **Data builders and factories** with sensible defaults, so a test states only the values it cares about.
-- **API-based setup** and a test-only reset/seed endpoint, so most tests skip UI setup and don't depend on shared state.
-- **Shared helpers for MUI widgets** (multi-select, date picker, dialogs), used by every page object.
-- **Naming and ownership:** test titles describe behavior ("rejects a negative budget"); each folder has an owning team (for example via CODEOWNERS).
-- **Lint rules for tests:** no fixed waits (`waitForTimeout`), no `test.only`, no CSS/XPath selectors without a comment explaining why.
-- **Flaky-test quarantine:** a quarantined test gets a tag, an owner and a fix-by date, and stays visible in reports.
-- **Sharding** across CI machines, with merged reports.
+For create/edit I used realistic, varied data (including a state abbreviation (VA) and Washington, DC) rather than one hard-coded campaign, so each run probes a different valid combination.
 
-## e) CI/CD integration
+### c) What I'd test with more time
+- **Full cross-field matrix:** every device/publisher/age/gender combination, and the max-selection case (all options selected).
+- **Password-reset and session-expiry flows** once a mail-catcher and a controllable clock are available.
+- **Boundary/fuzz testing** on field lengths and special characters (the app enforces no max length — F-04 open question).
+- **API-level tests** against the Server Actions for faster, more granular validation coverage.
+- **Visual regression** on the form and list, and an **accessibility audit** beyond page-load Lighthouse (focus order, error announcements — F-05).
+- **Performance** of the campaigns list with hundreds/thousands of rows (pagination, sorting, search).
 
-A pipeline for this repo:
+### d) How I'd organize hundreds of tests
+- **By feature area** under `tests/specs/` (the current structure scales directly), with shared behavior in page objects and fixtures.
+- **Tags** for cross-cutting selection: `@smoke`, `@regression`, `@bug`, `@slow`, plus area tags — so any slice can be run on demand.
+- **Sharding** across CI machines (`--shard=x/y`) to keep wall-clock time flat as the suite grows.
+- **Fixtures and factories** (already in place) to keep setup DRY; a seed/reset API would replace slow UI setup for preconditions.
+- **A living `FINDINGS.md` ↔ test link:** every `@bug` test cites its finding ID, so coverage and known defects stay traceable.
 
-1. **Every pull request (required check):**
-   - `pnpm install --frozen-lockfile`, `npx playwright install --with-deps chromium`.
-   - Build and serve the production build (`pnpm build && pnpm start`), not `pnpm dev`: the config's `webServer.command` would become configurable, for example through an environment variable.
-   - Run `npx playwright test --grep-invert @bug` with `CI=1` (2 retries, no server reuse).
-   - Upload the HTML report and traces as artifacts. Tests that pass only on retry are reported as flaky, not hidden.
-   - Print the test-data seed in the log so any failure can be replayed with `TEST_SEED`.
-2. **Known bugs (separate, non-blocking job):** `npx playwright test --grep @bug`. It alerts when a `@bug` test starts passing: the bug is fixed, so the tag and annotation are removed and the test joins the required gate.
-3. **Nightly:** full regression on Chromium, Firefox and WebKit, sharded (`--shard=1/4` ...), with merged reports and a trend of failures and flaky tests.
-4. **After each deploy:** a `@smoke` run against staging, with `baseURL` set from an environment variable instead of the hard-coded `localhost:3000`, and no `webServer`.
+### e) How I'd integrate this into CI/CD
+- **On every PR:** run `--grep-invert @bug` (the suite that should be green) with sharding; publish the HTML report and traces as artifacts.
+- **Gate merges** on the green suite; run `@bug` tests in a separate non-blocking job so fixes are detected automatically (a bug test flipping to pass is the signal to close the finding and drop the tag).
+- **Nightly:** full suite across browsers (Chromium/Firefox/WebKit) plus `@slow`/visual jobs.
+- **Fail-fast feedback:** `retries` in CI only, traces `retain-on-failure`, and the report uploaded on failure.
+- **Environment:** run against a dedicated test deployment with a seed/reset endpoint so data is deterministic and isolated per run.
+
+---
 
 ## Lessons learned
 
-- **Prove that an absence check can fail.** A bug in the `row()` locator meant it could never match, so two "not shown" checks (`toHaveCount(0)`) passed for the wrong reason. An absence check must use a locator that has been shown to match when the element is present.
-- **Bug tests must fail fast.** A retrying `expect` on a bug waits out the full timeout on every run. Wait for the settled outcome (for example `locator.or()`), then make one-shot checks. `{ timeout: 0 }` is not a shortcut: in Playwright it means no timeout.
-- **Pin tooling versions.** pnpm 12 ignores build settings in `package.json`, rewrites the lockfile, and conflicts with a repo that depends on pnpm itself. Pin pnpm with `packageManager` / Corepack and the same version in CI.
+The biggest lesson came from a locator bug in my own suite: a row lookup built with `filter({ has })` rooted its inner locator at the page instead of the table, so it silently matched nothing. Seven tests failed — but two *absence* checks (`toHaveCount(0)`) passed **vacuously**, for the wrong reason. It was a sharp reminder that a green assertion isn't proof of correct behavior: negative assertions especially need a positive control, and locators should be verified to match the thing they claim to, not just "not fail."
 
 ---
 
