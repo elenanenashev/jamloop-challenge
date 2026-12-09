@@ -4,6 +4,7 @@ export const INVALID_CREDENTIALS_MESSAGE = "Username or password is incorrect.";
 
 export class LoginPage {
   readonly heading: Locator;
+  readonly formTitle: Locator;
   readonly username: Locator;
   readonly password: Locator;
   readonly submitButton: Locator;
@@ -14,6 +15,11 @@ export class LoginPage {
     // Scope to <main>: the header also renders a "Sign In" button when logged out.
     this.main = page.getByRole("main");
     this.heading = this.main.getByRole("heading", { name: "Welcome back!" });
+    this.formTitle = this.main.getByRole("heading", {
+      level: 2,
+      name: "Please sign in to continue",
+      exact: true,
+    });
     this.username = this.main.getByLabel("Username");
     this.password = this.main.getByLabel("Password", { exact: true });
     this.submitButton = this.main.getByRole("button", { name: "Sign In" });

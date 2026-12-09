@@ -34,6 +34,15 @@ const MULTI_SELECTS = {
   ages: "Ages",
 } as const;
 
+/** The form's section titles (h2), in order. */
+export const CAMPAIGN_FORM_SECTIONS = ["Campaign Details", "Demographic", "Geography"] as const;
+
+/** Every field label: inputs found by label (text and date fields) and MUI selects (comboboxes). */
+export const CAMPAIGN_FORM_LABELS = {
+  inputs: [...Object.values(TEXT_FIELDS), "Start Date", "End Date"],
+  selects: [...Object.values(MULTI_SELECTS), "Gender"],
+} as const;
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** One page object for create and edit: both pages render the same BaseCampaignForm. */
@@ -42,6 +51,7 @@ export class CampaignFormPage {
   readonly createHeading: Locator;
   readonly editHeading: Locator;
   readonly submitButton: Locator;
+  readonly createButton: Locator;
 
   constructor(readonly page: Page) {
     const main = page.getByRole("main");
@@ -50,6 +60,7 @@ export class CampaignFormPage {
     this.editHeading = main.getByRole("heading", { level: 1, name: "Edit campaign" });
     // "Create Campaign" on the create page, "Save Campaign" on the edit page.
     this.submitButton = this.form.getByRole("button", { name: /^(Create|Save) Campaign$/ });
+    this.createButton = this.form.getByRole("button", { name: "Create Campaign", exact: true });
   }
 
   async gotoCreate() {
@@ -70,6 +81,10 @@ export class CampaignFormPage {
   }
 
   // --- Locators ---
+
+  sectionTitle(title: string): Locator {
+    return this.form.getByRole("heading", { level: 2, name: title, exact: true });
+  }
 
   textField(label: string): Locator {
     return this.form.getByLabel(label, { exact: true });
@@ -156,6 +171,11 @@ export class CampaignFormPage {
     }
     await this.page.keyboard.press("Escape");
     await expect(listbox).toBeHidden();
+  }
+
+  /** MUI multi-select: deselect every option, leaving the field empty. */
+  async clearOptions(label: string) {
+    await this.setOptions(label, []);
   }
 
   /** MUI single select: clicking an option closes the listbox. */

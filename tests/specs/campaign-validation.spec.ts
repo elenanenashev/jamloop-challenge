@@ -28,6 +28,26 @@ test.describe("Campaign form validation", () => {
     await expect(page).toHaveURL(CREATE_URL);
   });
 
+  test(
+    "submitting an empty form moves focus to the first invalid field",
+    {
+      tag: "@bug",
+      annotation: { type: "issue", description: "FINDINGS.md F-05" },
+    },
+    async () => {
+      // Fails until F-05 is fixed: the MUI wrappers don't pass react-hook-form's ref to the
+      // <input>, so its focus-on-error call has no effect and focus stays on the button.
+      await form.submit();
+      await form.fieldError("Name").waitFor();
+
+      // One-shot check: validation has settled, so don't let expect() retry.
+      const nameFocused = await form
+        .textField("Name")
+        .evaluate((input) => input === document.activeElement);
+      expect(nameFocused, "focus should move to Name, the first invalid field (F-05)").toBe(true);
+    },
+  );
+
   test("an end date before the start date is rejected", async ({ page }) => {
     const campaign = buildCampaign();
     await form.fill({
@@ -41,12 +61,28 @@ test.describe("Campaign form validation", () => {
     await expect(page).toHaveURL(CREATE_URL);
   });
 
-  test("a 3-digit ZIP code is rejected", async () => {
-    await form.fill({ zipCode: "123" });
-    await form.textField("Zip Code").blur(); // the form validates on blur
+  test("a whitespace-only name is rejected", async ({ page }) => {
+    // The schema trims before its min(1) check, so "   " counts as empty.
+    await form.fill(buildCampaign({ name: "   " }));
+    await form.submit();
 
-    await expect(form.fieldError("Zip Code")).toBeVisible();
+    await expect(form.fieldError("Name")).toHaveText("Name is required.");
+    await expect(page).toHaveURL(CREATE_URL);
   });
+
+  const invalidZips = [
+    { value: "123", reason: "3 digits" },
+    { value: "abcde", reason: "letters" },
+  ];
+
+  for (const { value, reason } of invalidZips) {
+    test(`a ZIP code with ${reason} is rejected`, async () => {
+      await form.fill({ zipCode: value });
+      await form.textField("Zip Code").blur(); // the form validates on blur
+
+      await expect(form.fieldError("Zip Code")).toBeVisible();
+    });
+  }
 
   // The bug tests below submit an otherwise valid form, so there is always a settled
   // outcome to wait for: either the field error or the redirect to the list.

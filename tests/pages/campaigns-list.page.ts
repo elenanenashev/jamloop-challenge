@@ -16,12 +16,16 @@ export type CampaignColumn = (typeof CAMPAIGN_LIST_COLUMNS)[number];
 
 export class CampaignsListPage {
   readonly heading: Locator;
+  readonly description: Locator;
   readonly table: Locator;
   readonly createCampaignLink: Locator;
 
   constructor(readonly page: Page) {
     const main = page.getByRole("main");
     this.heading = main.getByRole("heading", { level: 1, name: "Campaigns", exact: true });
+    // The intro paragraph under the heading (the only <p> in <main>). Matched by role, not
+    // text: it is marketing copy and changes often.
+    this.description = main.getByRole("paragraph");
     this.table = main.getByRole("table", { name: "Campaigns Table" });
     // Rendered as <Link><Button/></Link>, so a link and a button share this name (F-05).
     this.createCampaignLink = main.getByRole("link", { name: "Create Campaign" });

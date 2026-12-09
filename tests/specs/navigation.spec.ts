@@ -45,6 +45,35 @@ test.describe("Navigation", () => {
         );
       },
     );
+
+    test("the edit page redirects to login when logged out", async ({ page }) => {
+      // No middleware (FINDINGS.md F-04): this route is guarded only because it fetches the
+      // campaign, and that data call reaches assertSession(). Guarding each protected route
+      // individually catches a future page that forgets the check.
+      await page.goto("/customer/campaigns/1");
+
+      await expect(page).toHaveURL(LOGIN_URL);
+    });
+
+    test(
+      "the create page redirects to login when logged out",
+      {
+        tag: "@bug",
+        annotation: { type: "issue", description: "FINDINGS.md F-11" },
+      },
+      async ({ page, loginPage }) => {
+        // Fails until F-11 is fixed: the create page makes no data call and there is no
+        // middleware, so it never reaches assertSession() and renders the form.
+        const form = new CampaignFormPage(page);
+        await page.goto("/customer/campaigns/create");
+
+        await loginPage.heading.or(form.createHeading).waitFor();
+        // One-shot check: the page has settled, so don't let expect() retry.
+        expect(page.url(), "a logged-out visit to the create page should end on /login (F-11)").toMatch(
+          LOGIN_URL,
+        );
+      },
+    );
   });
 
   test(

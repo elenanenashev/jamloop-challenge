@@ -139,3 +139,31 @@ test.describe("Edit campaign", () => {
     },
   );
 });
+
+// Parity with Create: the Edit form uses the same schema (updateCampaignFormSchema extends
+// the create schema), so clearing a required field must block the save. Client-side
+// validation stops it before the server action runs, so F-02 doesn't affect these tests.
+test.describe("Edit enforces required fields", () => {
+  const cases: { field: string; clear: (form: CampaignFormPage) => Promise<void> }[] = [
+    { field: "Budget", clear: (form) => form.fill({ budget: "" }) },
+    { field: "Devices", clear: (form) => form.clearOptions("Devices") },
+    { field: "Publishers", clear: (form) => form.clearOptions("Publishers") },
+  ];
+
+  for (const { field, clear } of cases) {
+    test(`clearing ${field} blocks the save`, async ({ page }) => {
+      const id = await createCampaignViaUi(page, buildCampaign());
+      const form = new CampaignFormPage(page);
+      await form.gotoEdit(id);
+
+      await clear(form);
+      await form.submit();
+
+      // The error appears only if client-side validation blocked the save; a save that
+      // went through would redirect to the list instead. So check the error first.
+      await expect(form.fieldError(field)).toHaveText(`${field} is required.`);
+      await expect(form.editHeading).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/customer/campaigns/${id}$`));
+    });
+  }
+});

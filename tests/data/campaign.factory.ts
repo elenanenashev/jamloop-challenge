@@ -15,15 +15,19 @@ export const AGE_RANGES = Object.values(TargetDemographyAges) as AgeRange[];
 export const GENDERS = Object.values(TargetDemographyGenders) as Gender[];
 
 /**
- * Real, consistent US city/state/ZIP combinations. F-03 shows the app doesn't check
- * that geography fields agree, so the tests keep the data realistic themselves.
+ * Real, consistent US city/state/ZIP combinations, one per state. F-03 shows the app doesn't
+ * check that geography fields agree, so the tests keep the data realistic themselves.
+ * The list mixes full state names, an abbreviation (VA) and DC on purpose: the requirements
+ * don't say whether State is a code or a full name (FINDINGS.md Open questions, "State").
  */
 export const US_LOCATIONS = [
   { city: "Parker", state: "Colorado", zipCode: "80134" },
-  { city: "Denver", state: "Colorado", zipCode: "80202" },
+  { city: "Charleston", state: "West Virginia", zipCode: "25301" },
   { city: "Austin", state: "Texas", zipCode: "78701" },
   { city: "Seattle", state: "Washington", zipCode: "98101" },
   { city: "Boston", state: "Massachusetts", zipCode: "02108" },
+  { city: "Washington", state: "District of Columbia", zipCode: "20001" },
+  { city: "Richmond", state: "VA", zipCode: "23218" },
 ] as const;
 
 /** What a test enters into the campaign form. */
